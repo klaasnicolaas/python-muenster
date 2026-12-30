@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from aresponses import ResponsesMockServer
@@ -45,3 +46,10 @@ def test_unknown_refresh_and_inconsistent_counts() -> None:
     garage = Garage.from_dict(row)
     assert garage.updated_at is None
     assert garage.availability_pct is None
+
+
+def test_refresh_with_explicit_offset() -> None:
+    """Respect the supplied offset even during the repeated hour in Berlin."""
+    row = json.loads(load_fixtures("garages.json"))["features"][0]
+    row["attributes"]["last_refresh"] = "2026-10-25T02:30:00+01:00"
+    assert Garage.from_dict(row).updated_at == datetime(2026, 10, 25, 1, 30, tzinfo=UTC)
