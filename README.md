@@ -34,22 +34,27 @@ pip install muenster
 
 You can read the following datasets with this package:
 
-- [Garages / Parkleitsystem][garages] (17 locations)
+- [Garages / Parkleitsystem][garages]
 
 <details>
     <summary>Click here to get more details</summary>
 
 ### Garages
 
+The [municipal map](https://www.stadt-muenster.de/rathaus/smartes-muenster/parkleitsystem) provides WGS84 points, garages and surface lots. Request the complete layer at most once per minute. Counts describe general parking. The layer refresh time is not a guarantee of sensor health.
+
 | Variable | Type | Description |
 | :------- | :--- | :---------- |
+| `garage_id` | string | Original OBJECTID in the current city layer |
+| `ref_name` | string or None | City reference label |
+| `updated_at` | datetime or None | Layer refresh time in UTC, if unambiguous |
 | `name` | string | The name of the garage |
-| `status` | string | The status of the garage |
+| `status` | string or None | The status of the garage |
 | `parking_type` | string | The type of parking of the garage (**Parkplatz** or **Parkhaus**) |
-| `free_space` | integer | The free space of the garage |
-| `total_capacity` | integer | The total capacity of the garage |
-| `availability_pct` | float | The availability percentage of the garage |
-| `url` | string | The URL with more information of the garage |
+| `free_space` | integer or None | The free space of the garage |
+| `total_capacity` | integer or None | The total capacity of the garage |
+| `availability_pct` | float or None | The availability percentage of the garage |
+| `url` | string or None | Operator website |
 | `longitude` | float | The longitude of the garage |
 | `latitude` | float | The latitude of the garage |
 </details>
@@ -65,7 +70,7 @@ from muenster import StadtMuenster
 async def main() -> None:
     """Show example on using the API of Münster."""
     async with StadtMuenster() as client:
-        garages = await client.garages(limit=10)
+        garages = await client.garages()
         print(garages)
 
 

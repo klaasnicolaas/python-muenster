@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import socket
 from dataclasses import dataclass
 from importlib import metadata
@@ -128,122 +127,38 @@ class ODPMuenster:
         await self.close()
 
 
-@dataclass
-class StadtMuenster:
-    """Main class for handling data fetching from Stadt of Münster."""
-
-    request_timeout: float = 10.0
-    session: ClientSession | None = None
-
-    _close_session: bool = False
-
-    async def _request(
-        self,
-        uri: str,
-        *,
-        method: str = METH_GET,
-        params: dict[str, Any] | None = None,
-    ) -> Any:
-        """Handle a request to the Open Data Platform API of Münster.
-
-        Args:
-        ----
-            uri: Request URI, without '/', for example, 'status'
-            method: HTTP method to use, for example, 'GET'
-            params: Extra options to improve or limit the response.
-
-        Returns:
-        -------
-            A Python dictionary (text) with the response from
-            the Open Data Platform API of Münster.
-
-        Raises:
-        ------
-            ODPMuensterConnectionError: Timeout occurred while
-                connecting to the Open Data Platform API.
-            ODPMuensterError: If the data is not valid.
-
-        """
-        url = URL.build(scheme="https", host="stadt-muenster.de", path="/").join(
-            URL(uri),
-        )
-
-        headers = {
-            "Accept": "text/html",
-            "User-Agent": f"PythonStadtMuenster/{VERSION}",
-        }
-
-        if self.session is None:
-            self.session = ClientSession()
-            self._close_session = True
-
-        try:
-            async with asyncio.timeout(self.request_timeout):
-                response = await self.session.request(
-                    method,
-                    url,
-                    params=params,
-                    headers=headers,
-                    ssl=True,
-                )
-                response.raise_for_status()
-        except TimeoutError as exception:
-            msg = "Timeout occurred while connecting to the Open Data Platform API."
-            raise ODPMuensterConnectionError(
-                msg,
-            ) from exception
-        except (ClientError, socket.gaierror) as exception:
-            msg = "Error occurred while communicating with Open Data Platform API."
-            raise ODPMuensterConnectionError(
-                msg,
-            ) from exception
-
-        content_type = response.headers.get("Content-Type", "")
-        if "text/html" not in content_type:
-            text = await response.text()
-            msg = "Unexpected content type response from the Open Data Platform API"
-            raise ODPMuensterError(
-                msg,
-                {"Content-Type": content_type, "Response": text},
-            )
-
-        return json.loads(await response.text())
+class StadtMuenster(ODPMuenster):
+    """Client for the city parking guidance system."""
 
     async def garages(self) -> list[Garage]:
-        """Get list of parking garages.
-
-        Returns
-        -------
-            A list of Garage objects.
-
-        """
-        locations = await self._request(
-            "index.php",
-            params={"id": "10910"},
+        """Get the entire municipal parking layer, including surface lots."""
+        data = await self._request(
+            "https://portal66.stadt-muenster.de/ags/"  # codespell:ignore ags
+            "rest/services/66_PLS/PLS/FeatureServer/0/query",
+            params={
+                "where": "1=1",
+                "outFields": (
+                    "OBJECTID,name,type_,parking_free,parking_total,status,"
+                    "last_refresh,ref_name,operator_website"
+                ),
+                "outSR": 4326,
+                "f": "json",
+            },
         )
-        return [Garage.from_dict(item) for item in locations["features"]]
-
-    async def close(self) -> None:
-        """Close open client session."""
-        if self.session and self._close_session:
-            await self.session.close()
-
-    async def __aenter__(self) -> Self:
-        """Async enter.
-
-        Returns
-        -------
-            The Stadt Münster object.
-
-        """
-        return self
-
-    async def __aexit__(self, *_exc_info: object) -> None:
-        """Async exit.
-
-        Args:
-        ----
-            _exc_info: Exec type.
-
-        """
-        await self.close()
+        try:
+            if (
+                data.get("error")
+                or data.get("exceededTransferLimit")
+                or data["spatialReference"]["wkid"] != 4326
+                or not data["features"]
+            ):
+                msg = "Incomplete parking layer"
+                raise ODPMuensterError(msg)
+            garages = [Garage.from_dict(item) for item in data["features"]]
+            if len({item.garage_id for item in garages}) != len(garages):
+                msg = "Duplicate parking facility ID"
+                raise ODPMuensterError(msg)
+        except (AttributeError, KeyError, TypeError, ValueError) as err:
+            msg = "Invalid parking layer"
+            raise ODPMuensterError(msg) from err
+        return garages
